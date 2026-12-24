@@ -151,9 +151,17 @@ def main():
          [(730, {"tx": 4, "ty": 3, "has_save": 1}), (795, {"tx": 4, "ty": 6}), (820, {"state": 0}),
           (870, {"state": 1, "room": 0, "tx": 4, "ty": 3, "battery": 192})]),
         # The whole game, by the solver's route.
+        # 170 steps to and fro in the Landing, then ten out to the Causeway's low floor, leave
+        # 192 - 180 = 12 charge. The next high tide takes exactly 12: he must be left 1, not
+        # an unnoticed 0 that the next step would wrap to 255.
+        ("wash-low", 4300, [go, "670:right:3:24:85", "682:left:3:24:85", "3060:right:3:24:10"], [],
+         [(4100, {"room": 1, "tx": 3, "ty": 4, "battery": 12}), (4290, {"tx": 0, "ty": 4, "battery": 1})]),
         ("win", frames, press, [], checks),
     ]
     names = [a for a in sys.argv[1:] if not a.startswith("-")]
+    unknown = set(names) - {j[0] for j in jobs}
+    if unknown:
+        sys.exit(f"no such test: {', '.join(sorted(unknown))}")
     jobs = [j for j in jobs if not names or j[0] in names]
     with ThreadPoolExecutor(5) as pool:
         sheet = pool.submit(win_sheet, press, frames) if "--sheet" in sys.argv else None

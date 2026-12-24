@@ -3,7 +3,6 @@
     python tools/world.py           # check the map, solve it, write src/world.s
     python tools/world.py --check   # the same, but only compare src/world.s
 """
-import re
 import sys
 from collections import deque
 from pathlib import Path

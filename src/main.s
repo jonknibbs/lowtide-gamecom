@@ -436,7 +436,7 @@ afloat: call here
         call place
         mov r0, battery
         sub r0, #12
-        br nc, .ok
+        br ugt, .ok             ; not at 0 either: nothing here checks for a flat battery
         mov r0, #1
 .ok:    mov battery, r0
         call splash

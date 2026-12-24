@@ -1,5 +1,7 @@
 # Lowtide
 
+<p align="center"><img src="docs/images/title.png" width="400" alt="The title screen: LOWTIDE standing in the sea, with Tock the robot under it"></p>
+
 An original exploration game for the Tiger Game.com, in SM8521 assembly. You are Tock, a small
 repair robot in an abandoned tidal power station. The tide comes and goes, flooding some ways
 and floating rafts across others. Find three tools and restart three turbines.
@@ -7,6 +9,20 @@ and floating rafts across others. Find three tools and restart three turbines.
 Built with [GC COMplete Studio](https://github.com/jonknibbs/gc-complete-studio) and tested in
 the [COMplete](https://github.com/jonknibbs/COMplete) emulator. It has not yet been tried on a
 real console.
+
+## Screenshots
+
+<p>
+<img src="docs/images/landing.png" width="48%" alt="The Landing at low tide: Tock wakes near a charging point">
+<img src="docs/images/basin.png" width="48%" alt="The Basin at high tide: the rafts float level and make a bridge">
+</p>
+<p>
+<img src="docs/images/culvert.png" width="48%" alt="The Culvert as the tide falls: shallow water Tock can wade around a deep middle">
+<img src="docs/images/crane-loft.png" width="48%" alt="The Crane Loft at high tide: Tock has crossed the raft to the hand crank">
+</p>
+
+The Landing, the Basin at high tide, the Culvert as the water drops, and the Crane Loft. Tock
+can wade the lighter water but not the darker, and rafts only make a bridge at high tide.
 
 ## Controls
 

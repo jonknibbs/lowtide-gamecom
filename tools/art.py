@@ -4,7 +4,8 @@
 
 The sheet is 256 x 256 pixels in pens 0-3: 16 x 16 pictures in rows of 16 from the top, the
 font at y 128, solid strips at y 144, the menu icon (64 x 64) and the logo at y 192.
-All of it is drawn here, for this game.
+All of it is drawn here, for this game. main.s names the pictures P_..., and its `blit` callers
+hold the places of the font, strips and logo: moving one here means changing it there too.
 """
 from pathlib import Path
 
@@ -15,12 +16,14 @@ S = [[0] * 256 for _ in range(256)]        # S[y][x]
 
 
 def rect(x, y, w, h, pen):
+    """Fill a rectangle."""
     for j in range(y, y + h):
         for i in range(x, x + w):
             S[j][i] = pen
 
 
 def box(x, y, w, h, edge, fill):
+    """A filled rectangle with a one-pixel edge."""
     rect(x, y, w, h, edge)
     rect(x + 1, y + 1, w - 2, h - 2, fill)
 
@@ -34,16 +37,19 @@ def art(x, y, rows):
 
 
 def at(pic):
+    """The top left of picture number `pic`."""
     return pic % 16 * 16, pic // 16 * 16
 
 
 def floor(x, y):
+    """Plain floor, dotted along its right and bottom edges; many pictures stand on it."""
     rect(x, y, 16, 16, 0)
     for i in range(0, 16, 4):
         S[y + 15][x + i] = S[y + i][x + 15] = 1
 
 
 def water(x, y, base, crest, shift):
+    """Three rows of waves, moved `shift` pixels right: a second shift makes a second frame."""
     rect(x, y, 16, 16, base)
     for row, off in ((2, 0), (7, 6), (12, 11)):
         for i in range(6):
@@ -52,6 +58,7 @@ def water(x, y, base, crest, shift):
 
 
 def pictures():
+    """The map's tiles: pictures 0-19."""
     x, y = at(0); floor(x, y)
     x, y = at(1)                            # wall: riveted plate
     box(x, y, 16, 16, 3, 2)
@@ -139,6 +146,8 @@ SIDE = ["                ", "        33      ", "        33      ", "    3333333
 
 
 def tock():
+    """Pictures 32-39: down, up, left, right, as `dir` in main.s, two frames each. The second
+    is Tock a pixel lower with paler treads."""
     for d, rows in enumerate((FRONT, BACK, SIDE, [r[::-1] for r in SIDE])):
         for f in (0, 1):
             x, y = at(32 + d * 2 + f)
@@ -164,6 +173,7 @@ GLYPHS = {
 
 
 def font():
+    """The glyphs, by character code from the space, 32 to a row and 8 pixels apart."""
     for ch, bits in GLYPHS.items():
         i = ord(ch) - 32
         gx, gy = i % 32 * 8, 128 + i // 32 * 8
@@ -175,6 +185,7 @@ def font():
 
 
 def big(text, x, y, sx, sy, pen):
+    """Text with each of the font's pixels sx by sy. Call font() first."""
     for ch in text:
         i = ord(ch) - 32
         gx, gy = i % 32 * 8, 128 + i // 32 * 8
@@ -186,6 +197,7 @@ def big(text, x, y, sx, sy, pen):
 
 
 def screens():
+    """The solid strips, the menu icon and the logo."""
     rect(0, 144, 64, 8, 3); rect(64, 144, 64, 8, 1)     # solid strips; x 128-255 stays blank
     # The icon: Tock, doubled, on a waterline.
     box(0, 192, 64, 64, 3, 0)
@@ -210,6 +222,7 @@ def screens():
 
 def main():
     pictures(); tock(); font(); screens()
+    # The DMA's layout: column by column, four pixels to a byte, the top one in bits 7-6.
     data = bytearray()
     for x in range(256):
         for y in range(0, 256, 4):

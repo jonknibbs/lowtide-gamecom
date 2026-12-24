@@ -7,6 +7,9 @@
 The main test plays the whole game: it takes the solver's route (tools/world.py), works out
 from the game's own rules which frame each button must go down on, plays those presses in
 one run, and checks Tock's RAM along the way and at the end.
+
+It needs the studio's `gcs` and the emulator's `gc-cli`, built in release mode, from the
+folders beside this one, or from those named by GC_STUDIO and GC_EMULATOR.
 """
 import os
 import re
@@ -30,9 +33,11 @@ TITLE = 640                     # the title is up by this frame
 BUTTON = {"D": "down", "U": "up", "L": "left", "R": "right"}
 TICKS = 1.0092                  # game ticks (Timer1) to a video frame, measured
 SLOT = 24                       # frames given to each action: a step takes 8 ticks
+# The winning run and the test table also use 600, the ticks in a tide stage: TIDE_TICKS in main.s.
 
 
 def tool(*args):
+    """Run a command and return what it prints; stop with its error if it fails."""
     r = subprocess.run([str(a) for a in args], capture_output=True, text=True)
     if r.returncode:
         sys.exit((r.stderr or r.stdout).strip())
@@ -40,12 +45,14 @@ def tool(*args):
 
 
 def symbols():
+    """The RAM labels and their addresses, from the cart's .sym file."""
     found = re.findall(r"^--:([0-9A-F]{4}) (\w+)$", CART.with_suffix(".sym").read_text(), re.M)
     return {name: int(a, 16) for a, name in found}
 
 
 def scenario(name, frames, press=(), tap=(), checks=()):
-    """Run one gc-cli scenario; `checks` are (frame, {label: value})."""
+    """Run one gc-cli scenario: (name, passed, output). `press` are "frame:button:frames held",
+    `tap` "frame:x:y:frames held" and `checks` (frame, {label: value})."""
     syms = symbols()
     text = [f'description = "{name}"', f'cart = "{CART.as_posix()}"', "open_bios = true", f"frames = {frames}",
             "press = [" + ", ".join(f'"{p}"' for p in [*LAUNCH, *press]) + "]",
@@ -62,7 +69,8 @@ def scenario(name, frames, press=(), tap=(), checks=()):
 
 
 def winning_run():
-    """The solver's route as presses, with a check after each tool, turbine and room."""
+    """The solver's route as presses, with a check after each tool, turbine and room.
+    Returns the presses, the checks and the frames to run."""
     rooms, _ = world.load()
     path, _ = world.solve(rooms)
     room, x, y = world.START
@@ -71,6 +79,7 @@ def winning_run():
     now, press, checks = start + 30, [f"{TITLE}:a:3"], []
     ticks = lambda f: (f - start) * TICKS
     tide_at = lambda f: int(ticks(f) // 600)
+    # The 40 frames let the turn, and any step under way, finish.
     next_tide = lambda f: start + int((tide_at(f) + 1) * 600 / TICKS) + 40
     for act in path:
         if act == "wait":
@@ -89,6 +98,7 @@ def winning_run():
             if room != old:
                 checks.append((now - 4, {"room": room, "tx": x, "ty": y}))
             continue
+        # Take or run: turn to face it (it's solid, so Tock stays put), then A.
         kind, what = act.split()
         for d in range(4):
             to = world.step(rooms, room, x, y, d)
@@ -105,6 +115,7 @@ def winning_run():
 
 
 def win_sheet(press, frames):
+    """Save out/win.png, about 20 pictures of the winning run."""
     args = [a for p in [*LAUNCH, *press] for a in ("--press", p)]
     tool(CLI, "run", "--roms", EMULATOR / "demo", "--cart", CART, "--frames", frames, *args,
          "--sheet", OUT / "win.png", "--every", max(1, frames // 19), "--cols", 5)
@@ -118,20 +129,28 @@ def main():
     print(tool(GCS, "cartinfo", CART).strip())
     press, checks, frames = winning_run()
     go = f"{TITLE}:a:3"
+    # (name, frames, presses, taps, checks). A starts the game at frame 641 in room 0 at (5, 4),
+    # world.START, with 192 charge. Rooms are in rooms.txt; a dry step costs 1.
     jobs = [
+        # The title waits for A, and A starts a new game when there is no save.
         ("start", TITLE + 20, [go], [], [(TITLE - 1, {"state": 0}), (TITLE + 15, {"state": 1, "battery": 192, "in_x": 5, "in_y": 4})]),
+        # One tap of right: one tile, 1 charge.
         ("walk", 760, [go, "670:right:3"], [], [(700, {"state": 1, "room": 0, "tx": 6, "ty": 4, "battery": 191})]),
+        # Up held: (5, 3), (5, 2), then the pipe at (5, 1) stops him. Two steps paid for.
         ("wall", 760, [go, "670:up:60"], [], [(750, {"room": 0, "tx": 5, "ty": 2, "battery": 190})]),
+        # The stylus at x 150, y 72 is touch column 10, row 4: right of Tock on his own row.
         ("touch", 760, [go], ["670:150:72:3"], [(700, {"tx": 6, "ty": 4})]),
+        # 600 ticks are 594.5 frames, so the tide turns near 1236, 1830, 2425 and 3019.
         ("tide", 3060, [go], [], [(1200, {"tide": 0}), (1260, {"tide": 1}), (1860, {"tide": 2}),
                                   (2460, {"tide": 1}), (3050, {"tide": 0})]),
-        # Right to the Causeway, five tiles out on to the low floor, and left there: the
-        # tide comes in twice and carries Tock back to the doorway he came by.
+        # Right to the Causeway, on to its first low floor tile (3, 4), and left there: at mid
+        # tide it is shallow, and high tide carries Tock back to the doorway he came by.
         ("wash", 1900, [go, "670:right:86"], [], [(780, {"room": 1}), (1890, {"room": 1, "tx": 0, "ty": 4, "tide": 2})]),
         # On to the charging point (4, 3), which saves; three steps away; Menu; A goes on there.
         ("save", 960, [go, "670:up:3", "700:left:3", "740:down:40", "800:menu:3", "840:a:3"], [],
          [(730, {"tx": 4, "ty": 3, "has_save": 1}), (795, {"tx": 4, "ty": 6}), (820, {"state": 0}),
           (870, {"state": 1, "room": 0, "tx": 4, "ty": 3, "battery": 192})]),
+        # The whole game, by the solver's route.
         ("win", frames, press, [], checks),
     ]
     names = [a for a in sys.argv[1:] if not a.startswith("-")]

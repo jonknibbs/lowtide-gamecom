@@ -2,6 +2,13 @@
 ;
 ; Register use: r0-r9 are scratch in every routine; r10-r15 are kept unless a comment says so.
 ; Rooms, text and tables are in bank $21 (6000-7FFF); the art is DMA bank $24.
+; All code is in bank $20 (4000-5FFF), mapped by the BIOS. `start` maps bank $21 at MMU3, and
+; neither mapping changes after that.
+;
+; Flags after `cmp a, b`: c = a < b, nc or uge = a >= b (unsigned), z = equal. `mov` leaves
+; the flags alone, which some branches below rely on.
+; The BIOS calls, the DMA, the pad and the sound chip are described in the studio's
+; docs/assembly.md.
 
         .title "LOWTIDE"
         .program_id SAVE_ID
@@ -10,21 +17,22 @@
         .icon bank(sheet), 0, 192
 
 SAVE_ID = $4C54
-; --- timing: Timer1 at 60 Hz
-IE0_RUN = $00
-IE1_RUN = $50
-SVC_GATE = $20F1
-IRQ_TAIL = $2142
-RECORDS = $FC60
+; --- interrupts and the BIOS
+IE0_RUN = $00                   ; the LCD's vblank request is polled in IR0, never taken
+IE1_RUN = $50                   ; Timer1 and the BIOS's clock timer
+SVC_GATE = $20F1                ; BIOS system calls: see `save_game`
+IRQ_TAIL = $2142                ; how a Timer1 handler returns: restores MMU2, then iret
+RECORDS = $FC60                 ; the BIOS's ten save records, 64 bytes each: only read here
 ; --- the screen
-ROOM_X = 4
-VRAM0 = $A000
-DMC_OPAQUE = $83
+ROOM_X = 4                      ; the room's left edge on the screen; its top is row 0
+VRAM0 = $A000                   ; page 0; page 1 follows at $C000
+DMC_OPAQUE = $83                ; copy from the art's bank, every pen
 DMC_CLEAR = $82                 ; pen 0 of the source left out
-; --- the map
+; --- the map. C_ are tile codes, as in tools/world.py's CODES; P_ are picture numbers in the
+; sheet, as drawn by tools/art.py. ROOM_W, ROOM_H and ACROSS are world.py's W, H and ACROSS.
 ROOM_W = 12
 ROOM_H = 8
-ACROSS = 4
+ACROSS = 4                      ; rooms in a row of the map: a power of two, `look` masks with it
 C_LOW = 2
 C_CHANNEL = 3
 C_RAFT = 4
@@ -34,26 +42,27 @@ C_CHARGE = 7
 C_TURBINE = 8                   ; 8, 9, 10
 C_TOOL = 11                     ; 11, 12, 13: wheel, fuse, crank
 C_NOTE = 14
-C_SEA = 17
+C_SEA = 17                      ; 15 pipe and 16 machine have no name: they only block
 P_FLOOR = 0
-P_SHALLOW = 3
-P_DEEP = 5
+P_SHALLOW = 3                   ; and 4: two frames
+P_DEEP = 5                      ; and 6
 P_RAFT_UP = 7
 P_RAFT_DOWN = 8
 P_GATE = 9
-P_TURBINE = 11
-P_TOOL = 14
-P_TOCK = 32
+P_TURBINE = 11                  ; stopped; 12 and 13 turning
+P_TOOL = 14                     ; 14, 15, 16: wheel, fuse, crank
+P_TOCK = 32                     ; two frames for each `dir`
 ; --- play
 ST_TITLE = 0
 ST_PLAY = 1
 ST_WIN = 2
-BATTERY_FULL = 192
-STEP_TICKS = 8
+BATTERY_FULL = 192              ; world.py's BATTERY; the HUD's bar shows a quarter of it
+STEP_TICKS = 8                  ; at two pixels a tick (`slide`): one tile
         .if TEST_TIDE
 TIDE_TICKS = 60
         .else
-TIDE_TICKS = 600                ; ten seconds a stage: low, mid, high, mid
+TIDE_TICKS = 600                ; ten seconds a stage: low, mid, high, mid.
+                                ; tools/check.py's timings assume 600
         .endif
 MSG_TICKS = 240
 NONE = $FF
@@ -62,14 +71,14 @@ NONE = $FF
 ram_start:
 state:      .ds 1
 ticks:      .ds 1               ; counted by Timer1
-done_ticks: .ds 1
-due:        .ds 1
-back_page:  .ds 1
+done_ticks: .ds 1               ; the value of `ticks` the game has caught up with
+due:        .ds 1               ; updates still to run before the next frame is drawn
+back_page:  .ds 1               ; 0 or 1: the VRAM page being drawn, not shown
 pad:        .ds 1               ; U D L R Menu Pause Sound A
 pad_new:    .ds 1
 pad2:       .ds 1               ; B C Power D, bit 7 touch
 pad2_new:   .ds 1
-touch_col:  .ds 1
+touch_col:  .ds 1               ; 0-12, and row 0-9: cells of about 15 x 16 pixels
 touch_row:  .ds 1
 want:       .ds 1               ; direction asked for this tick, or NONE
 act:        .ds 1               ; 1: use what Tock faces
@@ -87,8 +96,8 @@ phase:      .ds 1               ; tide phase 0-3
 tide:       .ds 1               ; 0 low, 1 mid, 2 high
 tide_left:  .ds 2
 tools:      .ds 1               ; bits 0-2
-turbines:   .ds 1
-battery:    .ds 1
+turbines:   .ds 1               ; bits 0-2: running
+battery:    .ds 1               ; BATTERY_FULL down to 0
 home_room:  .ds 1               ; the last charging point
 home_x:     .ds 1
 home_y:     .ds 1
@@ -112,17 +121,20 @@ ram_end:
 ; ================================================================= code
         .bank $20
         .org $4020
+; The BIOS calls here with a message in r2: 0 is run, and every other one must return.
 entry:  cmp r2, #0
         br z, start
         ret
 
+; Set up the machine: bank $21 at MMU3, the 60 Hz Timer1 tick, clear RAM and both VRAM pages.
+; Falls into `main`, which never returns.
 start:  di
         mov MMU3, #bank(rooms)
         movw rr0, #tick_irq
-        movw $0102, rr0
+        movw $0102, rr0         ; the BIOS's Timer1 vector, then the bank it maps for it
         mov $A6, #bank(tick_irq)
-        mov TM1D, #81
-        mov TM1C, #$81
+        mov TM1D, #81           ; the limit first: writing TM1C restarts the count
+        mov TM1C, #$81          ; on, at about 60 Hz
         mov IE0, #IE0_RUN
         mov IE1, #IE1_RUN
         movw rr0, #ram_start
@@ -136,11 +148,13 @@ start:  di
         br nz, .vram
         call sound_init
         call find_save
-        bclr LCDC, #6
+        bclr LCDC, #6           ; LCDC bit 6 is the page shown: show 0, draw on 1
         mov r0, #1
         mov back_page, r0
         ei
 
+; Run `update` once for each tick since the last frame, 4 at most, then draw the back page,
+; wait for vblank and show it: so a slow frame doesn't slow the game.
 main:   mov r0, ticks
         mov r1, done_ticks
         mov r2, r0
@@ -172,12 +186,14 @@ main:   mov r0, ticks
 .flip:  mov back_page, r0
         br main
 
+; Timer1's handler. The BIOS's stub has switched register banks, so this r0 isn't the game's.
 tick_irq:
         mov r0, ticks
         inc r0
         mov ticks, r0
         jmp IRQ_TAIL
 
+; Wait for the LCD's request (IR0 bit 0), but 2 ticks at most, so the game can't hang here.
 wait_vblank:
         mov r1, ticks
         add r1, #2
@@ -189,6 +205,7 @@ wait_vblank:
 .done:  ret
 
 ; ----------------------------------------------------------------- one tick
+; One tick of the game: input, sound, then what `state` calls for.
 update: call read_input
         call sound_tick
         call song_tick
@@ -223,6 +240,8 @@ update: call read_input
         mov hud_left, r0
         ret
 
+; Begin at START_X, START_Y of room 0 at low tide, with nothing carried or running. Falls
+; through to enter_game.
 new_game:
         clr r0
         mov room, r0
@@ -236,7 +255,8 @@ new_game:
         mov r0, #START_Y
         mov ty, r0
         mov home_y, r0
-; Start playing from room, tx, ty, phase, tools and turbines.
+; Start playing from room, tx, ty, phase, tools and turbines, with a full battery and a whole
+; tide stage to go. `load_game` and new_game set those.
 enter_game:
         mov r0, #ST_PLAY
         mov state, r0
@@ -256,12 +276,13 @@ enter_game:
 say:    movw message, rr0
         mov r0, #MSG_TICKS
         mov msg_left, r0
+; Have the HUD drawn again, on both pages.
 hud_changed:
         mov r0, #2
         mov hud_left, r0
         ret
 
-; tide = the level for `phase`.
+; tide = the level for `phase`. Uses r0, r2, r3.
 set_tide:
         clr r2
         mov r3, phase
@@ -269,7 +290,7 @@ set_tide:
         mov tide, r0
         br hud_changed
 
-; Copy the room into buf; put Tock on tx, ty, and remember it as the way in.
+; Copy the room into buf, remember tx, ty as the way in, and fall through to put Tock there.
 load_room:
         clr r2
         mov r3, room
@@ -284,7 +305,7 @@ load_room:
         mov in_x, r0
         mov r0, ty
         mov in_y, r0
-; Put Tock's pixels on his tile.
+; Put Tock's pixels on his tile (16 pixels a tile, so swap multiplies), and end any step.
 place:  mov r0, tx
         swap r0
         mov px, r0
@@ -296,6 +317,7 @@ place:  mov r0, tx
         jmp hud_changed
 
 ; ----------------------------------------------------------------- play
+; One tick of play: the message's time, the tide's clock, then Tock, mid-step or standing.
 play:   mov r0, pad_new         ; Menu: back to the title; A there goes on from the save
         bbc r0, #4, .on
         clr r0
@@ -362,6 +384,8 @@ slide:  mov r3, dir
         mov py, r1
         ret
 
+; A step has ended: the water may take him, the battery may be flat, or he is on a charging
+; point, which fills it, becomes home and saves.
 arrive: call afloat
         mov r0, battery
         cmp r0, #0
@@ -385,6 +409,7 @@ arrive: call afloat
         movw rr0, #m_charge
         jmp say
 
+; The battery is flat: wake at the last charging point with a full one.
 flat:   mov r0, home_room
         mov room, r0
         mov r0, home_x
@@ -398,7 +423,7 @@ flat:   mov r0, home_room
         movw rr0, #m_flat
         jmp say
 
-; If the water has taken Tock's tile, carry him back to the way in.
+; If the water has taken Tock's tile, carry him back to the way in, at a cost of 12 charge.
 afloat: call here
         call resolve
         cmp r1, #2
@@ -432,7 +457,8 @@ tile_at:
         ret
 
 ; r0 = a tile's code -> r0 = the picture it shows now, r1 = 0 dry, 1 shallow, 2 blocked.
-; The rules tools/world.py's `passable` solves the map with. Uses r2, r3.
+; The rules tools/world.py's `passable` solves the map with: change both. Uses r2, r3.
+; rr2 is the code all through, to index the tables with; .turbine and .tool make it 0-2.
 resolve:
         clr r2
         mov r3, r0
@@ -522,7 +548,8 @@ resolve:
         ret
 
 ; ----------------------------------------------------------------- walking
-; Standing still: turn the pad or the stylus into a step or a use.
+; Standing still: turn the pad or the stylus into a step or a use. The costs of a step are in
+; tools/world.py's `solve` too: change both.
 idle:   mov r0, pause
         cmp r0, #0
         br z, .ready
@@ -537,7 +564,7 @@ idle:   mov r0, pause
         call look               ; r0 = the code ahead, NONE off the map
         cmp r0, #NONE
         br z, .act
-        call resolve
+        call resolve            ; r1 = dry, shallow or blocked: .go needs it still
         cmp r1, #2
         br nz, .go
         mov r0, pad2_new        ; a new tap on something solid uses it
@@ -559,7 +586,7 @@ idle:   mov r0, pause
 .wade:  sub r0, #2
 .pay:   mov battery, r0
         call hud_changed
-        mov r0, aim_x
+        mov r0, aim_x           ; Tock's tile is the new one from here; `slide` catches up
         mov tx, r0
         mov r0, aim_y
         mov ty, r0
@@ -580,6 +607,7 @@ idle:   mov r0, pause
         ret
 
 ; The tile ahead of Tock -> aim_room, aim_x, aim_y and r0 = its code, or NONE off the map.
+; tools/world.py's `step` finds the tile the same way: change both. Uses r1-r7.
 look:   mov r5, room
         mov r0, tx
         mov r1, ty
@@ -643,7 +671,8 @@ look:   mov r5, room
 .off:   mov r0, #NONE
         ret
 
-; Use, take or read what Tock faces.
+; Use, take or read what Tock faces. r4 = its code throughout. Tools and turbines pair up:
+; bit n of `tools` starts turbine n. Taking a tool or starting a turbine saves the game.
 use:    call look
         cmp r0, #NONE
         br z, .none
@@ -731,7 +760,7 @@ use:    call look
         sll r3
         movw rr0, ran(rr2)
         jmp say
-.needs: sll r3
+.needs: sll r3                  ; r2 is still 0
         movw rr0, needs(rr2)
         jmp say
 .runs:  movw rr0, #m_runs
@@ -740,7 +769,8 @@ use:    call look
         mov state, r0
         ret
 
-; want, act from the pad, or from the stylus: toward the cell touched, or a use on Tock.
+; want, act from the pad, or from the stylus: toward the cell touched, along the longer way,
+; or a use on Tock. At .set r0 is the direction, numbered as `dir`.
 read_wish:
         clr r0
         mov act, r0
@@ -805,6 +835,8 @@ read_wish:
 .no:    ret
 
 ; ----------------------------------------------------------------- input
+; pad, pad2 = the buttons held and bit 7 of pad2 the stylus; pad_new, pad2_new = those not
+; held last tick. The ports read 0 for pressed, and P2 selects which buttons P0 shows.
 read_input:
         mov P1, #$FF
         mov P2, #$7F
@@ -836,7 +868,8 @@ read_input:
         mov pad2, r1
         ret
 
-; Scan the 13 touch columns: r0 = the column touched or NONE. Keeps r1.
+; Scan the 13 touch columns: r0 = the column touched or NONE, and touch_col, touch_row if
+; one is. Rows 0-7 read on P0, 8 and 9 on P1. Keeps r1, which read_input needs.
 read_touch:
         movw rr2, #touch_cols
         clr r7
@@ -874,6 +907,7 @@ read_touch:
 
 ; ----------------------------------------------------------------- drawing
 ; Copy r2 x r3 pixels from the sheet at r8, r9 to r0, r1 of the back page, with DMC = r7.
+; The DMA's x runs down the screen, so its X registers take our y. Changes r2-r4 only.
 blit:   mov DMBR, #bank(sheet) / 2
         mov DMY1, r8
         mov DMX1, r9
@@ -883,11 +917,11 @@ blit:   mov DMBR, #bank(sheet) / 2
         mov DMDX, r3
         mov DMY2, r0
         mov DMX2, r1
-        mov DMPL, #$E4
+        mov DMPL, #$E4          ; every pen as it is
         mov r4, back_page
         sll r4
         mov DMVP, r4
-        di
+        di                      ; sleep until the DMA is done, and let nothing else wake us
         mov IE0, #$80
         clr IE1
         mov DMC, r7
@@ -898,7 +932,7 @@ blit:   mov DMBR, #bank(sheet) / 2
         ei
         ret
 
-; Draw the 16 x 16 picture r5 at r0, r1, with DMC = r7.
+; Draw the 16 x 16 picture r5 at r0, r1, with DMC = r7. The sheet has 16 to a row.
 picture:
         mov r8, r5
         swap r8
@@ -929,7 +963,9 @@ blank:  mov r10, r1
         mov r7, #DMC_OPAQUE
         jmp blit
 
-; Write the text at rr10 from cur_x, cur_y; | starts a new line at x 4. Moves rr10.
+; Write the text at rr10, up to a 0, from cur_x, cur_y; | starts a new line at x 4. Moves
+; rr10. The font is at y 128 of the sheet from the space on, 32 to a row, 8 pixels apart, and
+; has no lower case. A space only moves on, so the ground must be blank already.
 write:  mov r5, @rr10
         incw rr10
         cmp r5, #0
@@ -972,11 +1008,13 @@ write_at:
         mov cur_y, r1
         br write
 
+; Draw the back page. The draw_ routines use r10-r15 freely: nothing above them keeps any.
 render: mov r0, state
         cmp r0, #ST_PLAY
         br z, draw_play
         jmp draw_card
 
+; The room, Tock over it, and the HUD if it has changed.
 draw_play:
         clr r12                 ; r12, r13 = tile x, y; rr14 = the tile
         clr r13
@@ -1015,6 +1053,8 @@ draw_play:
         br nz, draw_hud
         ret
 
+; Rows 128-159: the battery, the tide, the tools, and the message or the room's name. Comes
+; from draw_play with r0 = hud_left.
 draw_hud:
         dec r0
         mov hud_left, r0
@@ -1029,7 +1069,7 @@ draw_hud:
         mov r9, #144
         mov r7, #DMC_OPAQUE
         call blit
-        mov r2, battery
+        mov r2, battery         ; a quarter of it, in pixels; r7 is still DMC_OPAQUE
         srl r2
         srl r2
         br z, .tide
@@ -1139,6 +1179,7 @@ draw_card:
         jmp blit
 
 ; ----------------------------------------------------------------- sound
+; Sound off, and `wave` into both tone channels. SG0W0 and SG1W0 are registers, $60 and $70.
 sound_init:
         clr SGC
         clr r2
@@ -1153,7 +1194,7 @@ sound_init:
         dbnz r4, .w
         ret
 
-; A short tone with time constant rr0, on channel 0.
+; A short tone with time constant rr0, on channel 0: 5 MHz / (32 x (rr0 - 1)) Hz.
 tone:   bclr SGC, #0
         mov SG0TH, r0
         mov SG0TL, r1
@@ -1164,6 +1205,7 @@ tone:   bclr SGC, #0
         mov beep_left, r0
         ret
 
+; The two noises: water, and a turbine starting. rumble falls through to `noise`.
 splash: movw rr0, #$0060
         mov r2, #14
         br noise
@@ -1179,6 +1221,7 @@ noise:  bclr SGC, #2
         mov noise_left, r2
         ret
 
+; Count the tone and the noise down, and switch each off at its end.
 sound_tick:
         mov r0, beep_left
         cmp r0, #0
@@ -1269,6 +1312,8 @@ save_sum:
         dbnz r6, .s
         ret
 
+; Set the game from the save: only call it with has_save set. Tock starts at home. The
+; offsets here and in save_game are those of the list above.
 load_game:
         call find_save
         mov r0, 1(rr2)
@@ -1288,6 +1333,8 @@ load_game:
         mov turbines, r0
         ret
 
+; Save the game: home, not where Tock is. BIOS service $4C finds or makes our record from the
+; id in rr0 and returns rr0 = its data. It may change any register, so r10-r15 are pushed.
 save_game:
         pushw rr10
         pushw rr12
@@ -1318,7 +1365,7 @@ save_game:
         mov r0, #1
         mov has_save, r0
         ret
-.svc:   pushw rr6
+.svc:   pushw rr6               ; the gate pops this, and returns to .svc's caller
         mov r7, #$4C
         jmp SVC_GATE
 
@@ -1326,16 +1373,20 @@ save_game:
         .bank $21
         .org $6000
         .include "world.s"
+; the tide by phase: tools/world.py's TIDES
 tide_levels: .db 0, 1, 2, 1
 bits:   .db 1, 2, 4
-; by tile code, for those that never change
+; `resolve`'s picture and 0 dry, 1 shallow, 2 blocked, by tile code. Read for the codes that
+; never change, and for low floor (2) at low tide; the code works out the others.
 pictures: .db 0, 1, 2, 3, 7, 9, 9, 10, 11, 11, 11, 14, 15, 16, 17, 18, 19, 5
 blocks: .db 0, 2, 0, 1, 2, 2, 2, 0, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2
+; by phase
 stages: .dw s_low, s_rise, s_high, s_fall
 s_low:  .db "TIDE LOW", 0
 s_rise: .db "TIDE MID >", 0
 s_high: .db "TIDE HIGH", 0
 s_fall: .db "TIDE MID <", 0
+; messages by tool or turbine 0-2; the last turbine to start wins, whichever it is
 took:   .dw m_wheel, m_fuse, m_crank
 needs:  .dw m_need1, m_need2, m_need3
 ran:    .dw m_run1, m_run2, m_runs
@@ -1343,15 +1394,19 @@ t_new:  .db "        A OR TAP TO WAKE TOCK", 0
 t_go_on: .db "        A OR TAP TO CARRY ON|        C TO START AGAIN", 0
 t_win:  .db "     ALL THREE TURBINES TURN.||  ACROSS THE FLATS, ONE BY ONE,|  THE TOWN LIGHTS COME BACK ON.||"
         .db "  TOCK PARKS BY THE WINDOW AND|  WATCHES THE TIDE GO OUT.", 0
+; P1, P2 to select each touch column: one bit low
 touch_cols:
         .db $FB, $FF, $F7, $FF, $EF, $FF, $DF, $FF, $BF, $FF, $7F, $FF
         .db $FF, $FE, $FF, $FD, $FF, $FB, $FF, $F7, $FF, $EF, $FF, $DF, $FF, $BF
+; 32 steps of 4 bits, the low half of each byte first: a triangle
 wave:   .db $10, $32, $54, $76, $98, $BA, $DC, $FE, $EF, $CD, $AB, $89, $67, $45, $23, $01
 ; time constants for D3 F3 G3 A3 C4 D4 F4
 pitches: .dw 1065, 896, 798, 711, 598, 533, 448
+; notes 1-7 of `pitches`: see song_tick
 song:   .db 1, 40, 3, 40, 4, 80, 0, 20, 6, 40, 5, 40, 4, 60, 0, 40
         .db 2, 40, 4, 40, 3, 80, 0, 20, 5, 40, 3, 40, 1, 90, 0, 90, NONE
 
         .bank $24
         .org $4000
+; bank $24 is even, as the DMA needs: DMBR counts pairs of banks. Drawn by tools/art.py
 sheet:  .incbin "sheet.bin"

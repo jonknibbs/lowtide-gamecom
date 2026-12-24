@@ -9,21 +9,25 @@ from collections import deque
 from pathlib import Path
 
 SRC = Path(__file__).resolve().parent.parent / "src"
+# Tile characters (explained in rooms.txt) to codes: C_... in main.s, and its tables `pictures`
+# and `blocks`, are in this order.
 CODES = {c: i for i, c in enumerate(".#,_=ghC123WFKNpm~")}
-W, H, ACROSS = 12, 8, 4
-TIDES = (0, 1, 2, 1)
-DIRS = ((0, 1), (0, -1), (-1, 0), (1, 0))
-START = (0, 5, 4)
+W, H, ACROSS = 12, 8, 4         # ROOM_W, ROOM_H, ACROSS in main.s
+TIDES = (0, 1, 2, 1)            # by phase, `tide_levels` in main.s: 0 low, 1 mid, 2 high
+DIRS = ((0, 1), (0, -1), (-1, 0), (1, 0))   # down, up, left, right: `dir` in main.s
+START = (0, 5, 4)               # room, x, y. `new_game` in main.s assumes room 0
 BATTERY = 192                   # BATTERY_FULL in main.s
 
 
 def lines(name):
+    """The lines of a file in src/, without blank ones and comments."""
     for line in (SRC / name).read_text().splitlines():
         if line.strip() and not line.startswith(";"):
             yield line
 
 
 def load():
+    """rooms.txt as (rooms, names). A tile is rooms[room][y][x]."""
     rooms, names = [], []
     for line in lines("rooms.txt"):
         if line.startswith("room "):
@@ -40,7 +44,10 @@ def load():
 
 
 def passable(c, tide, turb):
-    """0 dry, 1 shallow, 2 blocked: the same rules as `resolve` in main.s."""
+    """0 dry, 1 shallow, 2 blocked: the same rules as `resolve` in main.s.
+
+    One difference: a tool's tile becomes floor in the cart once it is taken, but stays
+    blocked here. That can only make the solver miss a route, not invent one."""
     if c in ".C":
         return 0
     if c == ",":
@@ -57,6 +64,7 @@ def passable(c, tide, turb):
 
 
 def step(rooms, room, x, y, d):
+    """The (room, x, y) one tile in direction d, or None off the map: `look` in main.s."""
     x, y = x + DIRS[d][0], y + DIRS[d][1]
     if x < 0 or x >= W:
         if (x < 0 and room % ACROSS == 0) or (x >= W and room % ACROSS == ACROSS - 1):
@@ -89,7 +97,11 @@ def check_edges(rooms):
 
 def solve(rooms):
     """A short route that runs all three turbines without the battery ever going flat, as a
-    list of actions. A state is met again only with more charge than before."""
+    list of actions: D U L R steps, "wait" for the tide, "take W", "run 1". Also the number of
+    states met. A state is met again only with more charge than before.
+
+    The costs of a step are those of `idle` in main.s, charging is `arrive`, tools and
+    turbines are `use`. Being washed back (`afloat`) isn't modelled: the route never is."""
     start = (*START, 0, 0, 0)          # room, x, y, tide phase, tools, turbines
     best, queue = {start: BATTERY}, deque([(start, BATTERY, None)])
     while queue:
@@ -129,6 +141,7 @@ def solve(rooms):
 
 
 def text():
+    """text.txt as (label, message) pairs, checked to fit the HUD's two lines."""
     out = []
     for line in lines("text.txt"):
         name, msg = line.split(" ", 1)

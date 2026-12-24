@@ -1,4 +1,5 @@
 ; Messages: name, then up to two lines of 32 characters, split by |
+; The names are labels in main.s, but n0-n11 are the notices, by room: every room needs one.
 m_start THE STATION IS DARK. THREE|TURBINES HAVE STOPPED.
 m_wheel YOU TAKE THE VALVE WHEEL.
 m_fuse YOU TAKE THE BIG FUSE.

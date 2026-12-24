@@ -227,7 +227,9 @@ update: call read_input
         cmp r0, #0
         br z, .new
         call load_game
-        jmp enter_game
+        call enter_game
+        movw rr0, #m_back
+        jmp say
 .new:   jmp new_game
 .win:   mov r0, pad_new
         bbs r0, #7, .title
@@ -384,15 +386,15 @@ slide:  mov r3, dir
         mov py, r1
         ret
 
-; A step has ended: the water may take him, the battery may be flat, or he is on a charging
-; point, which fills it, becomes home and saves.
+; A step has ended: the water may take him, or he is on a charging point, which fills the
+; battery, becomes home and saves, or the battery may be flat.
 arrive: call afloat
+        call here
+        cmp r0, #C_CHARGE
+        br z, .charge           ; first: he may get here on the last of the battery
         mov r0, battery
         cmp r0, #0
         br z, flat
-        call here
-        cmp r0, #C_CHARGE
-        br z, .charge
         ret
 .charge:
         mov r0, #BATTERY_FULL
@@ -765,7 +767,9 @@ use:    call look
         jmp say
 .runs:  movw rr0, #m_runs
         jmp say
-.won:   mov r0, #ST_WIN
+.won:   clr r0                  ; nothing to carry on: find_save says the same after power-off
+        mov has_save, r0
+        mov r0, #ST_WIN
         mov state, r0
         ret
 
@@ -815,7 +819,7 @@ read_wish:
         neg r5
 .px:    mov r1, r4
         or r1, r5
-        br z, .tap
+        br z, .self
         cmp r5, r4
         br uge, .across
         mov r1, r0
@@ -828,6 +832,23 @@ read_wish:
         bbc r3, #7, .set
         dec r0
         br .set
+; A new tap on Tock himself in a doorway, a tile on the room's edge, walks him out by it.
+.self:  mov r1, pad2_new
+        bbc r1, #7, .no
+        mov r0, #2
+        mov r1, tx
+        cmp r1, #0
+        jmp z, .set
+        inc r0
+        cmp r1, #ROOM_W - 1
+        jmp z, .set
+        mov r0, #1
+        mov r1, ty
+        cmp r1, #0
+        jmp z, .set
+        dec r0
+        cmp r1, #ROOM_H - 1
+        jmp z, .set
 .tap:   mov r1, pad2_new
         bbc r1, #7, .no
         mov r0, #1
@@ -1278,7 +1299,7 @@ song_tick:
 ; Our record's data: 'L', home room, x, y, tide phase, tools, turbines, checksum.
 SAVE_LEN = 7
 
-; has_save = 1 and rr2 = the data, if there is a good record. The BIOS call would make one.
+; has_save = 1 and rr2 = the data, if there is a good record of a game not yet won. The BIOS call would make one.
 find_save:
         clr r0
         mov has_save, r0
@@ -1298,6 +1319,9 @@ find_save:
         mov r1, SAVE_LEN(rr2)
         cmp r0, r1
         br nz, .bad
+        mov r0, 6(rr2)          ; all three turbines: that game is over
+        cmp r0, #7
+        br z, .bad
         mov r0, #1
         mov has_save, r0
 .bad:   ret

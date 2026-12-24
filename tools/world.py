@@ -122,9 +122,9 @@ def solve(rooms):
             wet = passable(c, TIDES[ph], turb)
             if wet < 2:
                 left = charge - (3 if wet else 1)
-                if left > 0:
-                    # Only a step within a room ends on the pad and charges.
-                    full = c == "C" and to[0] == room
+                # Only a step within a room ends on the pad and charges, even with nothing left.
+                full = c == "C" and to[0] == room
+                if left > 0 or full:
                     nxt.append(((*to, ph, tools, turb), BATTERY if full else left, "DULR"[d]))
             elif to[0] == room and c in "WFK":
                 nxt.append(((room, x, y, ph, tools | 1 << "WFK".index(c), turb), charge, "take " + c))

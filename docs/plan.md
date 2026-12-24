@@ -26,12 +26,13 @@ shade, 3 outlines.
 ## Controls
 
 D-pad walks a tile at a time; A uses or picks up what Tock faces; B closes a message;
-  Menu goes back to the title.
+Menu goes back to the title.
 A tap on the room walks toward the tapped cell; a tap on Tock acts like A.
 
 ## RAM (F400-F7FF only)
 
-Room buffer (96 bytes), Tock, tide clock, flags for tools, turbines and doors. The BIOS's
+Room buffer (96 bytes), Tock, tide clock, flags for tools and turbines. Gates need none: each is
+open when its turbine runs. The BIOS's
 store at E000 is never touched. Progress goes in one BIOS save record.
 
 ## Status
@@ -39,5 +40,9 @@ store at E000 is never touched. Progress goes in one BIOS save record.
 Playable from start to finish in the emulator: 12 rooms, the tide, three tools and turbines,
 battery, charging points, saving, touch, sound and a tune.
 
+First milestone reviewed on 24 December 2026: its bugs were fixed, a colour pack for the
+emulator was added (`colour/`), and `docs/how-it-works.md` was written. The tests don't cover everything yet: that file lists the gaps.
+
 To do: the Power button in play (the game takes over the BIOS's tick, so Power does nothing);
-a check on a real console; a colour pack.
+a check on a real console; remembering an A pressed during a step; asking before C on the title
+starts again.

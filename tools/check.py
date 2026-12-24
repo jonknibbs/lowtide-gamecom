@@ -18,6 +18,7 @@ import sys
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+import colour
 import world
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -114,6 +115,15 @@ def winning_run():
     return press, checks, now + 60
 
 
+def coverage(name, frames, press, pack):
+    """Run to a frame with the colour pack on: (name, passed, output). It passes if the pack
+    colours every pixel."""
+    args = [a for p in [*LAUNCH, *press] for a in ("--press", p)]
+    out = tool(CLI, "run", "--roms", EMULATOR / "demo", "--cart", CART, "--frames", frames, *args,
+               "--colour-pack", pack, "--tags", OUT / f"{name}.png")
+    return name, "colour coverage: 100.0% coloured" in out, out
+
+
 def win_sheet(press, frames):
     """Save out/win.png, about 20 pictures of the winning run."""
     args = [a for p in [*LAUNCH, *press] for a in ("--press", p)]
@@ -127,6 +137,7 @@ def main():
     print(tool(sys.executable, ROOT / "tools" / "world.py").strip())
     tool(GCS, "asm", ROOT / "src" / "game.s", "-o", CART)
     print(tool(GCS, "cartinfo", CART).strip())
+    pack = colour.write(CART)
     press, checks, frames = winning_run()
     go = f"{TITLE}:a:3"
     # (name, frames, presses, taps, checks). A starts the game at frame 641 in room 0 at (5, 4),
@@ -150,13 +161,21 @@ def main():
         ("save", 960, [go, "670:up:3", "700:left:3", "740:down:40", "800:menu:3", "840:a:3"], [],
          [(730, {"tx": 4, "ty": 3, "has_save": 1}), (795, {"tx": 4, "ty": 6}), (820, {"state": 0}),
           (870, {"state": 1, "room": 0, "tx": 4, "ty": 3, "battery": 192})]),
-        # The whole game, by the solver's route.
         # 170 steps to and fro in the Landing, then ten out to the Causeway's low floor, leave
         # 192 - 180 = 12 charge. The next high tide takes exactly 12: he must be left 1, not
         # an unnoticed 0 that the next step would wrap to 255.
         ("wash-low", 4300, [go, "670:right:3:24:85", "682:left:3:24:85", "3060:right:3:24:10"], [],
          [(4100, {"room": 1, "tx": 3, "ty": 4, "battery": 12}), (4290, {"tx": 0, "ty": 4, "battery": 1})]),
-        ("win", frames, press, [], checks),
+        # 190 steps to and fro, then two to the charging point use all 192: it still charges.
+        ("last-charge", 3060, [go, "670:right:3:24:95", "682:left:3:24:95", "2960:up:3", "2990:left:3"], [],
+         [(2950, {"tx": 5, "ty": 4, "battery": 2}), (3050, {"tx": 4, "ty": 3, "battery": 192, "has_save": 1})]),
+        # The stylus held on the right doorway stops there; a new tap on Tock takes him through,
+        # and another brings him back.
+        ("tap-out", 900, [go], ["670:190:72:100", "800:190:72:3", "850:8:72:3"],
+         [(790, {"room": 0, "tx": 11, "ty": 4}), (840, {"room": 1, "tx": 0, "ty": 4}), (890, {"room": 0, "tx": 11})]),
+        # The whole game, by the solver's route; then A twice: the title, and a new game.
+        ("win", frames + 150, [*press, f"{frames}:a:3", f"{frames + 60}:a:3"], [],
+         [*checks, (frames + 40, {"state": 0, "has_save": 0}), (frames + 100, {"state": 1, "turbines": 0, "room": 0})]),
     ]
     names = [a for a in sys.argv[1:] if not a.startswith("-")]
     unknown = set(names) - {j[0] for j in jobs}
@@ -165,7 +184,11 @@ def main():
     jobs = [j for j in jobs if not names or j[0] in names]
     with ThreadPoolExecutor(5) as pool:
         sheet = pool.submit(win_sheet, press, frames) if "--sheet" in sys.argv else None
-        results = list(pool.map(lambda j: scenario(*j), jobs))
+        # The title, the Landing and the Basin in colour: tools/colour.py checks the art itself.
+        views = [] if names else [pool.submit(coverage, f"colour-{f}", f, press, pack) for f in (625, 700, 6935)]
+        # The longest first, so that the winning run isn't left to finish alone.
+        runs = {j[0]: pool.submit(scenario, *j) for j in sorted(jobs, key=lambda j: -j[1])}
+        results = [runs[j[0]].result() for j in jobs] + [v.result() for v in views]
         if sheet:
             sheet.result()
     for name, ok, out in results:

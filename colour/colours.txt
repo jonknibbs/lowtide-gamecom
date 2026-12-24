@@ -1,0 +1,78 @@
+# Lowtide's colours in the COMplete emulator. tools/colour.py turns this and src/sheet.bin
+# into the colour pack beside the cart. The colours are this game's own.
+#
+# ramp <name> <pen 0> <pen 1> <pen 2> <pen 3>
+#     Four colours, lightest first, for the art's four pens.
+# art <x> <y> <width> <height> <ramp> [<pen>=<ramp> ...]
+#     Colours a rectangle of the art sheet (tools/art.py lays it out; look at out/sheet.png).
+#     A pen may take a ramp of its own. Later lines win. Whatever no line covers takes `page`,
+#     and tools/colour.py refuses a sheet with anything drawn there.
+# writer <label> <ramp>
+#     Colours what the instruction at that label in main.s writes to the screen itself.
+
+# The page behind everything has the floor's lightest colour, so pictures sit on it unboxed.
+ramp page     f4e9cf d8c39a 8f7a5a 2b2a3a
+ramp wall     dfe6ea 8fa9b8 4f6b80 1c2a3c
+ramp grating  e6dcc4 b9a987 8a8272 3b3a40
+ramp shallow  d8fbf4 6fd0cf 2f8fa8 12405c
+ramp deep     c8f4f4 5fb8d8 1f5f9c 0d2a52
+ramp wood     dba766 b98148 8a5a2c 4a2a14
+ramp sunkwood a8d8e0 5fb8d8 1f5f9c 3a3238
+ramp iron     e4e8e8 a9b4b8 6c7a82 2c3540
+ramp lamp     fff6d0 ffc93c e88a1a 5a2c0a
+ramp turbine  ddf3e6 7fd0a6 3f8f74 16382f
+ramp stopped  dfe0e0 b0b4b6 7c8488 2e343a
+ramp valve    f4e9cf e07060 c23a30 a3241f
+ramp fuse     f4e9cf ffd98a d9a441 5b3a1c
+ramp crank    f4e9cf c0c8cc 7a8890 3c4a58
+ramp board    fffaf0 d8c39a 8a6a48 5a3a20
+ramp pipe     ffd9b8 d98a56 a35a32 4e2817
+ramp tock     f4e9cf f0b458 b8682c 3a2018
+ramp charge   f4e9cf c9cfc0 7fae5a 3a9a4a
+ramp logo     f4e9cf 8fe0e4 2478b0 16305c
+
+# The map's pictures, 0-19.
+art   0   0 16 16 page
+art  16   0 16 16 wall
+art  32   0 16 16 grating
+art  48   0 32 16 shallow
+art  80   0 32 16 deep
+art 112   0 16 16 wood
+art 128   0 16 16 sunkwood
+art 144   0 16 16 iron
+art 160   0 16 16 lamp 0=page
+art 176   0 16 16 stopped
+art 192   0 32 16 turbine
+art 224   0 16 16 valve 1=page
+art 240   0 16 16 fuse
+art   0  16 16 16 crank 1=page
+art  16  16 16 16 board 1=page
+art  32  16 16 16 page
+art  32  20 16  7 pipe
+art  38  18  4 12 pipe
+art  48  16 16 16 iron
+# The dots of the floor under the charging point and the fuse.
+art 175   0  1 16 page
+art 160  15 16  1 page
+art 240  15 16  1 page
+art 255   0  1  7 page
+art 255   9  1  7 page
+
+# Tock, two frames each of down, up, left and right; then the lamp of the eye.
+art   0  32 128 16 tock
+art   6  38 4 3 lamp
+art  22  39 4 3 lamp
+art  67  38 3 3 lamp
+art  83  39 3 3 lamp
+art 106  38 3 3 lamp
+art 122  39 3 3 lamp
+
+# The font, the battery gauge's strips, the menu icon and the logo.
+art   0 128 256 16 page
+art   0 144 128  8 charge
+art   0 192  64 64 tock 0=page
+art   0 237  64 18 logo
+art  64 192 192 40 logo
+
+# The clear at the start, which the margins beside the room keep.
+writer start.vram page

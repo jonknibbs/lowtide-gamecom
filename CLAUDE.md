@@ -2,6 +2,7 @@
 
 An original exploration game for the Tiger Game.com, in hand-written SM8521 assembly built with
 Game.com Studio's `gcs asm`. Read `docs/plan.md` first: the design, the RAM and what's left.
+`docs/how-it-works.md` explains the code, what isn't tested, and where to change things.
 
 **At the end of every milestone** (or a batch of features the user asked for), before its
 commit, run two agents, in this order, each given the commit the work started from:
@@ -24,12 +25,13 @@ Pass both reports (bugs and recommendations) on to the user.
   messages. `tools/world.py` compiles them to `src/world.s` (generated) and refuses a map that
   can't be won, runs the battery flat or hardly needs the tide.
 - `tools/art.py`: draws all the art into `src/sheet.bin` (generated).
-- `tools/check.py`: builds the cart and tests it headless.
+- `colour/colours.txt`: the emulator's colours; `tools/colour.py` makes the `.gcpack` from it.
+- `tools/check.py`: builds the cart and its colour pack, and tests it headless.
 
 ## Working
 
 ```
-python tools/check.py             # build, solve the map, every test (about 35 seconds)
+python tools/check.py             # build, solve the map, every test (about a minute)
 python tools/check.py walk tide   # the named tests, in a few seconds
 python tools/check.py --sheet     # also out/win.png, pictures of the winning run
 ```

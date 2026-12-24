@@ -33,3 +33,7 @@ python tools/check.py walk tide  # only the named tests
 
 The cart is `out/Lowtide (2026) (Homebrew).tgc`. Rooms are drawn as text in `src/rooms.txt`,
 messages are in `src/text.txt`, and `tools/art.py` draws the art.
+
+## Licence
+
+MIT. See [`LICENSE`](LICENSE).

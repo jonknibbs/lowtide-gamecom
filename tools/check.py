@@ -1,0 +1,151 @@
+"""Build Lowtide and test it headless in COMplete, on the emulator's open BIOS.
+
+    python tools/check.py           # every test; prints one line each
+    python tools/check.py walk tide # the named tests
+    python tools/check.py --sheet   # also save pictures of the winning run to out/win.png
+
+The main test plays the whole game: it takes the solver's route (tools/world.py), works out
+from the game's own rules which frame each button must go down on, plays those presses in
+one run, and checks Tock's RAM along the way and at the end.
+"""
+import os
+import re
+import subprocess
+import sys
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+import world
+
+ROOT = Path(__file__).resolve().parent.parent
+OUT = ROOT / "out"
+EXE = ".exe" if os.name == "nt" else ""
+STUDIO = Path(os.environ.get("GC_STUDIO", ROOT.parent / "Game.com development tooling"))
+EMULATOR = Path(os.environ.get("GC_EMULATOR", ROOT.parent / "Game.com Recomp" / "emulator"))
+GCS = STUDIO / "target" / "release" / f"gcs{EXE}"
+CLI = EMULATOR / "target" / "release" / f"gc-cli{EXE}"
+CART = OUT / "Lowtide (2026) (Homebrew).tgc"
+LAUNCH = ["240:a:3"]            # A on the BIOS's cart menu, up by frame 180
+TITLE = 640                     # the title is up by this frame
+BUTTON = {"D": "down", "U": "up", "L": "left", "R": "right"}
+TICKS = 1.0092                  # game ticks (Timer1) to a video frame, measured
+SLOT = 24                       # frames given to each action: a step takes 8 ticks
+
+
+def tool(*args):
+    r = subprocess.run([str(a) for a in args], capture_output=True, text=True)
+    if r.returncode:
+        sys.exit((r.stderr or r.stdout).strip())
+    return r.stdout
+
+
+def symbols():
+    found = re.findall(r"^--:([0-9A-F]{4}) (\w+)$", CART.with_suffix(".sym").read_text(), re.M)
+    return {name: int(a, 16) for a, name in found}
+
+
+def scenario(name, frames, press=(), tap=(), checks=()):
+    """Run one gc-cli scenario; `checks` are (frame, {label: value})."""
+    syms = symbols()
+    text = [f'description = "{name}"', f'cart = "{CART.as_posix()}"', "open_bios = true", f"frames = {frames}",
+            "press = [" + ", ".join(f'"{p}"' for p in [*LAUNCH, *press]) + "]",
+            "tap = [" + ", ".join(f'"{t}"' for t in tap) + "]"]
+    for frame, ram in checks:
+        want = ", ".join(f'"{syms[k]:04X}={v:02X}"' for k, v in ram.items())
+        text += ["[[check]]", f"frame = {frame}", f"ram = [{want}]"]
+    folder = OUT / "scenarios" / name
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / f"{name}.toml").write_text("\n".join(text) + "\n")
+    r = subprocess.run([str(CLI), "check", "--dir", str(folder), "--out", str(OUT / "fail")],
+                       capture_output=True, text=True)
+    return name, r.returncode == 0, (r.stdout + r.stderr).strip()
+
+
+def winning_run():
+    """The solver's route as presses, with a check after each tool, turbine and room."""
+    rooms, _ = world.load()
+    path, _ = world.solve(rooms)
+    room, x, y = world.START
+    phase, tools, turb = 0, 0, 0
+    start = TITLE + 1           # the frame A starts the game, and the tide clock with it
+    now, press, checks = start + 30, [f"{TITLE}:a:3"], []
+    ticks = lambda f: (f - start) * TICKS
+    tide_at = lambda f: int(ticks(f) // 600)
+    next_tide = lambda f: start + int((tide_at(f) + 1) * 600 / TICKS) + 40
+    for act in path:
+        if act == "wait":
+            now = next_tide(now)
+            phase = (phase + 1) % 4
+            continue
+        # The route never waits by accident: if the tide would turn soon, or has, sit out
+        # the whole cycle until the stage the route expects comes round again.
+        while tide_at(now) % 4 != phase or ticks(now) % 600 > 600 - 2 * SLOT:
+            now = next_tide(now)
+        if act in BUTTON:
+            press.append(f"{now}:{BUTTON[act]}:3")
+            old = room
+            room, x, y = world.step(rooms, room, x, y, "DULR".index(act))
+            now += SLOT
+            if room != old:
+                checks.append((now - 4, {"room": room, "tx": x, "ty": y}))
+            continue
+        kind, what = act.split()
+        for d in range(4):
+            to = world.step(rooms, room, x, y, d)
+            if to and to[0] == room and rooms[room][to[2]][to[1]] == what:
+                press += [f"{now}:{BUTTON['DULR'[d]]}:3", f"{now + 8}:a:3"]
+        if kind == "take":
+            tools |= 1 << "WFK".index(what)
+        else:
+            turb |= 1 << int(what) - 1
+        now += SLOT
+        checks.append((now - 4, {"tools": tools, "turbines": turb}))
+    checks.append((now + 30, {"state": 2, "turbines": 7}))
+    return press, checks, now + 60
+
+
+def win_sheet(press, frames):
+    args = [a for p in [*LAUNCH, *press] for a in ("--press", p)]
+    tool(CLI, "run", "--roms", EMULATOR / "demo", "--cart", CART, "--frames", frames, *args,
+         "--sheet", OUT / "win.png", "--every", max(1, frames // 19), "--cols", 5)
+
+
+def main():
+    OUT.mkdir(exist_ok=True)
+    tool(sys.executable, ROOT / "tools" / "art.py")
+    print(tool(sys.executable, ROOT / "tools" / "world.py").strip())
+    tool(GCS, "asm", ROOT / "src" / "game.s", "-o", CART)
+    print(tool(GCS, "cartinfo", CART).strip())
+    press, checks, frames = winning_run()
+    go = f"{TITLE}:a:3"
+    jobs = [
+        ("start", TITLE + 20, [go], [], [(TITLE - 1, {"state": 0}), (TITLE + 15, {"state": 1, "battery": 192, "in_x": 5, "in_y": 4})]),
+        ("walk", 760, [go, "670:right:3"], [], [(700, {"state": 1, "room": 0, "tx": 6, "ty": 4, "battery": 191})]),
+        ("wall", 760, [go, "670:up:60"], [], [(750, {"room": 0, "tx": 5, "ty": 2, "battery": 190})]),
+        ("touch", 760, [go], ["670:150:72:3"], [(700, {"tx": 6, "ty": 4})]),
+        ("tide", 3060, [go], [], [(1200, {"tide": 0}), (1260, {"tide": 1}), (1860, {"tide": 2}),
+                                  (2460, {"tide": 1}), (3050, {"tide": 0})]),
+        # Right to the Causeway, five tiles out on to the low floor, and left there: the
+        # tide comes in twice and carries Tock back to the doorway he came by.
+        ("wash", 1900, [go, "670:right:86"], [], [(780, {"room": 1}), (1890, {"room": 1, "tx": 0, "ty": 4, "tide": 2})]),
+        # On to the charging point (4, 3), which saves; three steps away; Menu; A goes on there.
+        ("save", 960, [go, "670:up:3", "700:left:3", "740:down:40", "800:menu:3", "840:a:3"], [],
+         [(730, {"tx": 4, "ty": 3, "has_save": 1}), (795, {"tx": 4, "ty": 6}), (820, {"state": 0}),
+          (870, {"state": 1, "room": 0, "tx": 4, "ty": 3, "battery": 192})]),
+        ("win", frames, press, [], checks),
+    ]
+    names = [a for a in sys.argv[1:] if not a.startswith("-")]
+    jobs = [j for j in jobs if not names or j[0] in names]
+    with ThreadPoolExecutor(5) as pool:
+        sheet = pool.submit(win_sheet, press, frames) if "--sheet" in sys.argv else None
+        results = list(pool.map(lambda j: scenario(*j), jobs))
+        if sheet:
+            sheet.result()
+    for name, ok, out in results:
+        print(("ok    " if ok else "FAIL  ") + name + ("" if ok else "\n" + out[:900]))
+    print(f"{sum(ok for _, ok, _ in results)}/{len(results)} passed; the winning run is {frames} frames")
+    return 0 if all(ok for _, ok, _ in results) else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

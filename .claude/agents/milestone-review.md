@@ -10,7 +10,7 @@ rules: everything in the game is original, never make anything public, never add
 path to a tracked file.
 
 You edit **documentation only**: `README.md`, `docs/how-it-works.md`,
-`docs/plan.md` and `CLAUDE.md`. Never change `src/`, `tools/`, `tests/`, `out/` or
+`docs/plan.md` and `CLAUDE.md`. Never change `src/`, `tools/`, `out/` or
 the sibling repos. Don't commit: the caller commits.
 
 ## 1. Find what changed
@@ -18,8 +18,6 @@ the sibling repos. Don't commit: the caller commits.
 - If the caller gave a starting commit, use `git log --oneline <commit>..HEAD` and
   `git diff --stat <commit>..HEAD`. Otherwise start from the last commit that touched
   `docs/how-it-works.md` (`git log -1 --format=%H -- docs/how-it-works.md`).
-- If the project isn't in git yet (`git rev-parse` fails), review all of `src/`, `tools/` and
-  `tests/` instead.
 - Read the diffs of `src/` (`rooms.txt` and `text.txt` too) and `tools/` in that range, and the commit
   messages. Note every new feature, changed rule, new file, routine, bank, RAM label,
   constant, control, scene, mode, tool option or test.
@@ -52,7 +50,7 @@ paragraphs, tables where they already are.
 
 - `README.md`: the controls, how saving works, the commands, and what has and hasn't been
   tried on a real console.
-- `docs/how-it-works.md` (write it on the first run: it doesn't exist yet): add new systems, routines, banks, RAM, controls, scenes, modes and
+- `docs/how-it-works.md`: add new systems, routines, banks, RAM, controls, scenes, modes and
   tools where they belong; correct anything the code no longer does; update counts (the
   tests, the rooms, the banks) and the "Where to change things" table.
 - `docs/plan.md`: record the milestone's outcome in its entry, in the voice the file uses

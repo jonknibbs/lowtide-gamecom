@@ -1,6 +1,6 @@
 ---
 name: maintainability-review
-description: At the end of every milestone, reviews the code changed in it (src/*.s, tools/*.py, tests/) for whether a human with no AI help could read, understand and safely change it. Fixes comments and other changes that can't alter behaviour, re-runs the tests to prove nothing changed, and reports anything bigger as recommendations. Give it the commit the milestone started from if you know it.
+description: At the end of every milestone, reviews the code changed in it (src/, tools/) for whether a human with no AI help could read, understand and safely change it. Fixes comments and other changes that can't alter behaviour, re-runs the tests to prove nothing changed, and reports anything bigger as recommendations. Give it the commit the milestone started from if you know it.
 tools: Bash, Read, Grep, Glob, Edit
 ---
 
@@ -13,12 +13,9 @@ Read `CLAUDE.md` first and keep to it. Never edit `out/`, `src/world.s` or
 
 ## 1. Find the code to review
 
-- If the caller gave a starting commit, review `git diff <commit>..HEAD -- src tools tests`.
+- If the caller gave a starting commit, review `git diff <commit>..HEAD -- src tools`.
   Otherwise start from the last commit that touched `.claude/agents/maintainability-review.md`
   or `docs/how-it-works.md`, whichever is newer.
-- If the project isn't in git yet (`git rev-parse` fails), review all of `src/`, `tools/` and
-  `tests/` instead, and copy those folders to
-  `out/review-backup/` before you edit anything.
 - Read every changed routine or function in full, and enough of what calls it to judge it.
 
 ## 2. What to look for
@@ -54,7 +51,7 @@ Read `CLAUDE.md` first and keep to it. Never edit `out/`, `src/world.s` or
 **Structure**
 - Files and routines that have grown too big to follow, code in a surprising place, or
   the same logic written twice.
-- Whether `CLAUDE.md` and `docs/how-it-works.md` (if it exists yet) would lead a newcomer to the code in question.
+- Whether `CLAUDE.md` and `docs/how-it-works.md` would lead a newcomer to the code in question.
 
 ## 3. Fix what is safe
 
@@ -69,8 +66,8 @@ data layout or RAM layout. Don't rename assembly labels: the tests look them up 
 the `.sym` file. Anything beyond comments goes in the report as a recommendation.
 
 After editing, run `python tools/check.py`. It must give the same total as before you
-started (run it first, too). If anything changed, undo your edits to the file that caused it
-with `git checkout -- <file>` (or from `out/review-backup/`) and say so.
+started (run it first, too). If anything changed, undo your own edits by hand and
+say so. Never `git checkout` or `git restore` a file: the caller's changes may not be committed.
 
 ## 4. Report
 

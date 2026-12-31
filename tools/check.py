@@ -154,6 +154,11 @@ def main():
         # 600 ticks are 594.5 frames, so the tide turns near 1236, 1830, 2425 and 3019.
         ("tide", 3060, [go], [], [(1200, {"tide": 0}), (1260, {"tide": 1}), (1860, {"tide": 2}),
                                   (2460, {"tide": 1}), (3050, {"tide": 0})]),
+        # The presses are those of "wash", below. The tide's first turn, near 1236, starts the soft
+        # noise, which lasts 64 ticks (SWELL_TICKS in main.s): over by 1300. The second, near
+        # 1830, washes Tock back, and that splash takes the swell's place.
+        ("swell", 1900, [go, "670:right:86"], [], [(1200, {"noise_left": 0}), (1260, {"noise_swell": 1}), (1320, {"noise_left": 0}),
+                                                   (1840, {"tide": 2, "noise_swell": 0})]),
         # Right to the Causeway, on to its first low floor tile (3, 4), and left there: at mid
         # tide it is shallow, and high tide carries Tock back to the doorway he came by.
         ("wash", 1900, [go, "670:right:86"], [], [(780, {"room": 1}), (1890, {"room": 1, "tx": 0, "ty": 4, "tide": 2})]),

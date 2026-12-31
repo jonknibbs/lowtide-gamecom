@@ -65,6 +65,8 @@ TIDE_TICKS = 600                ; ten seconds a stage: low, mid, high, mid.
                                 ; tools/check.py's timings assume 600
         .endif
 MSG_TICKS = 240
+SWELL_TICKS = 64                ; the tide's noise: about a second. `sound_tick` works the level out
+                                ; from it, so a longer swell is louder too: its peak is 1/16 of this
 NONE = $FF
 
         .org $F400
@@ -113,6 +115,7 @@ cur_x:      .ds 1
 cur_y:      .ds 1
 beep_left:  .ds 1
 noise_left: .ds 1
+noise_swell: .ds 1              ; 1 if the last noise started was `swell`; stays 1 after it ends
 song_at:    .ds 1
 song_left:  .ds 1
 buf:        .ds ROOM_W * ROOM_H
@@ -350,7 +353,7 @@ play:   mov r0, pad_new         ; Menu: back to the title; A there goes on from 
         and r0, #3
         mov phase, r0
         call set_tide
-        call splash
+        call swell
         mov r0, step
         cmp r0, #0
         br nz, .walk            ; in mid-step: judged when it ends
@@ -1226,23 +1229,44 @@ tone:   bclr SGC, #0
         mov beep_left, r0
         ret
 
-; The two noises: water, and a turbine starting. rumble falls through to `noise`.
+; The tide turning: a soft, low noise that swells and fades. It starts silent, and `sound_tick`
+; sets its level from then on. It plays at every stage of the tide, so it stays quieter than the
+; tune, and is left out if another noise is playing. `splash` and `rumble` do cut it short.
+swell:  mov r0, noise_left
+        cmp r0, #0
+        br z, .quiet
+        ret
+.quiet: movw rr0, #$0280
+        mov r2, #SWELL_TICKS
+        clr r3
+        call noise
+        mov r0, #1              ; after the call: `noise` clears it
+        mov noise_swell, r0
+        ret
+
+; The two sudden noises: Tock washed back or his battery flat, and a turbine starting. rumble
+; falls through to `noise`.
 splash: movw rr0, #$0060
         mov r2, #14
+        mov r3, #12
         br noise
 rumble: movw rr0, #$0300
         mov r2, #50
-; Noise at rate rr0 for r2 ticks, on channel 2.
+        mov r3, #18
+; Noise on channel 2 for r2 ticks, with time constant rr0 (higher is lower in pitch) and level
+; r3, 0-31. The level stays as it is unless the caller then sets noise_swell.
 noise:  bclr SGC, #2
+        clr r4
+        mov noise_swell, r4
         mov SG2TH, r0
         mov SG2TL, r1
-        mov SG2L, #18
+        mov SG2L, r3
         bset SGC, #2
         bset SGC, #7
         mov noise_left, r2
         ret
 
-; Count the tone and the noise down, and switch each off at its end.
+; Count the tone and the noise down, switch each off at its end, and set a swell's level.
 sound_tick:
         mov r0, beep_left
         cmp r0, #0
@@ -1256,8 +1280,23 @@ sound_tick:
         br z, .done
         dec r0
         mov noise_left, r0
-        br nz, .done
+        br nz, .level
         bclr SGC, #2
+        ret
+.level: mov r1, noise_swell     ; 0: not a swell, so its level stays as it is
+        cmp r1, #0
+        br z, .done
+        ; The level is an eighth of the ticks since the start or to the end, whichever is
+        ; fewer: 0 up to 4, and back.
+        cmp r0, #SWELL_TICKS / 2
+        br c, .fall
+        mov r1, #SWELL_TICKS
+        sub r1, r0
+        mov r0, r1
+.fall:  srl r0
+        srl r0
+        srl r0
+        mov SG2L, r0
 .done:  ret
 
 ; The tune on channel 1: pairs of a note (0 = rest) and its length in ticks.

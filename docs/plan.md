@@ -43,6 +43,10 @@ battery, charging points, saving, touch, sound and a tune.
 First milestone reviewed on 24 December 2026: its bugs were fixed, a colour pack for the
 emulator was added (`colour/`), and `docs/how-it-works.md` was written. The tests don't cover everything yet: that file lists the gaps.
 
+For 0.1.1, on 31 December 2026, two noises were made softer: the tide turning, which had the same
+sudden splash as Tock being washed back, now has a quiet noise that swells and fades, and the
+splash itself is quieter. The turbine's rumble is as it was. Checked in the emulator only, not on a console.
+
 To do: the Power button in play (the game takes over the BIOS's tick, so Power does nothing);
 a check on a real console; remembering an A pressed during a step; asking before C on the title
 starts again.

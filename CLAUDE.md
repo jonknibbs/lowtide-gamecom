@@ -54,3 +54,6 @@ python tools/check.py --sheet     # also out/win.png, pictures of the winning ru
 
 - Studio: `../Game.com development tooling` (`gcs asm`, the assembly guide, the open BIOS).
 - Emulator: `../Game.com Recomp/emulator` (`gc-cli`, and `gc-desktop` to play).
+
+`tools/check.py` looks in those folders, unless `GC_STUDIO` and `GC_EMULATOR` (the `emulator`
+folder itself) name others.

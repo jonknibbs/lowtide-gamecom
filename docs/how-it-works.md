@@ -93,8 +93,10 @@ title and the ending. `blit` holds the DMA's rules, `write` the text's.
 
 ## Sound
 
-Channel 0 is the short tone, channel 1 the tune (`song`), channel 2 the noises (`splash`,
-`rumble`). `sound_tick` and `song_tick` count them down.
+Channel 0 is the short tone, channel 1 the tune (`song`), channel 2 the noises: `swell`
+(the tide turning), `splash` (Tock washed back, or his battery flat) and `rumble` (a turbine).
+`sound_tick` and `song_tick` count them down, and `sound_tick` fades the swell in and out. A
+swell is left out if another noise is playing; the other two cut it short.
 
 ## Saving
 
@@ -123,9 +125,9 @@ solver has its own copy of the rules (`passable`, `step`, `solve`), so change bo
 
 ## Tests
 
-`tools/check.py` runs 11 tests on the emulator's open BIOS and checks RAM by label: `start`,
-`walk`, `wall`, `touch`, `tap-out`, `tide`, `wash`, `save`, `wash-low`, `last-charge` and `win`,
-which plays the solver's whole route. Three more check that the colour pack colours every pixel
+`tools/check.py` runs 12 tests on the emulator's open BIOS and checks RAM by label: `start`,
+`walk`, `wall`, `touch`, `tap-out`, `tide`, `swell`, `wash`, `save`, `wash-low`, `last-charge` and
+`win`, which plays the solver's whole route. Three more check that the colour pack colours every pixel
 of the title, the Landing and the Basin.
 
 ## The colour pack
@@ -140,7 +142,9 @@ Not tested yet:
 - B closing a message, C on the title, using something by stylus;
 - tools, turbines and tide phase coming back from a save; a save read after the power goes off;
   a damaged save;
-- the sound, and what is drawn.
+- the sound, but for when a swell starts and ends and that a splash cuts it short: not its fade,
+  nor that it is left out while another noise plays;
+- what is drawn.
 
 ## Where to change things
 
@@ -156,4 +160,5 @@ Not tested yet:
 | A picture or the font | `tools/art.py`, and the `P_` names; `colour/colours.txt` if it moves |
 | A colour | `colour/colours.txt` |
 | The tune | `song`, `pitches` |
+| A noise | `swell`, `splash`, `rumble`; `SWELL_TICKS` and the fade in `sound_tick`, and the `swell` test in `tools/check.py` |
 | What is saved | `save_game`, `load_game`, `SAVE_LEN` |
